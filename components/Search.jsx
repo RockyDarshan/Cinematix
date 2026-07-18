@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import { useDebounce } from "react-use";
 
 const Search = ({ searchTerm, setSearchTerm, skipMovieFetch }) => {
   const [suggestions, setSuggestions] = useState([]);
@@ -45,9 +46,13 @@ const Search = ({ searchTerm, setSearchTerm, skipMovieFetch }) => {
       }
     };
 
-    const timer = setTimeout(fetchSuggestions, 300);
-    return () => clearTimeout(timer);
-  }, [searchTerm]);
+// Using setTimeout to delay the fetchSuggestions call
+  //   const timer = setTimeout(fetchSuggestions, 300);
+  //   return () => clearTimeout(timer);
+  // }, [searchTerm]);
+
+  //using usedebounce library
+  useDebounce( fetchSuggestions, 300, [searchTerm]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
