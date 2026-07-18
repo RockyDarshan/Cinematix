@@ -12,6 +12,7 @@ const Search = ({ searchTerm, setSearchTerm, skipMovieFetch }) => {
   const [skipFetch, setSkipFetch] = useState(false);
   const dropdownRef = useRef(null);
   const router = useRouter();
+  const debouncedSearchTerm = useDebounce(searchTerm, 300);
 
   useEffect(() => {
     if (skipFetch) {
@@ -20,7 +21,7 @@ const Search = ({ searchTerm, setSearchTerm, skipMovieFetch }) => {
     }
 
     const fetchSuggestions = async () => {
-      if (!searchTerm || searchTerm.trim().length < 2) {
+      if (!debouncedSearchTerm || debouncedSearchTerm.trim().length < 2) {
         setSuggestions([]);
         setShowDropdown(false);
         return;
@@ -28,7 +29,7 @@ const Search = ({ searchTerm, setSearchTerm, skipMovieFetch }) => {
       setLoading(true);
       try {
         const res = await fetch(
-          `https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(searchTerm)}&page=1`,
+          `https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(debouncedSearchTerm)}&page=1`,
           {
             headers: {
               accept: "application/json",
@@ -46,13 +47,8 @@ const Search = ({ searchTerm, setSearchTerm, skipMovieFetch }) => {
       }
     };
 
-// Using setTimeout to delay the fetchSuggestions call
-  //   const timer = setTimeout(fetchSuggestions, 300);
-  //   return () => clearTimeout(timer);
-  // }, [searchTerm]);
-
-  //using usedebounce library
-  useDebounce( fetchSuggestions, 300, [searchTerm]);
+    fetchSuggestions();
+  }, [debouncedSearchTerm, skipFetch]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
