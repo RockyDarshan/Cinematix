@@ -28,23 +28,30 @@ const MainApp = () => {
 
   useDebounce(() => setDebouncedSearchTerm(searchTerm), 500, [searchTerm]);
 
-  const fetchMovies = async (query = "") => {
+  const fetchMovies = async (query = "", signal) => {
     setLoading(true);
     setErrorMessage("");
 
-    const API_OPTIONS = {
-      method: "GET",
-      headers: {
-        accept: "application/json",
-        Authorization: `Bearer ${process.env.NEXT_PUBLIC_TMDM_API_KEY}`,
-      },
-    };
+    const apiKeyRaw = process.env.NEXT_PUBLIC_TMDM_API_KEY || "";
+    const apiKey = apiKeyRaw.trim();
+    if (!apiKey) {
+      setErrorMessage("Missing TMDB API key. Set NEXT_PUBLIC_TMDM_API_KEY.");
+      setLoading(false);
+      return;
+    }
 
     try {
+      const encodedKey = encodeURIComponent(apiKey);
       const endpoint = query
-        ? `${API_BASE_URL}/search/movie?query=${encodeURIComponent(query)}`
-        : `${API_BASE_URL}/discover/movie?sort_by=popularity.desc`;
-      const response = await fetch(endpoint, API_OPTIONS);
+        ? `${API_BASE_URL}/search/movie?api_key=${encodedKey}&query=${encodeURIComponent(
+            query,
+          )}&page=1`
+        : `${API_BASE_URL}/discover/movie?api_key=${encodedKey}&sort_by=popularity.desc&page=1`;
+      if (process.env.NODE_ENV === "development") {
+        const masked = endpoint.replace(/api_key=[^&]*/i, "api_key=***");
+        console.log("TMDB endpoint:", masked);
+      }
+      const response = await fetch(endpoint, { signal });
 
       if (!response.ok) throw new Error("Failed to fetch movies");
 
@@ -67,15 +74,17 @@ const MainApp = () => {
         }
       }
     } catch (error) {
+      if (error.name === "AbortError") return; // a newer request superseded this one
       console.error("Error fetching movies:", error);
-      setErrorMessage("Failed to fetch movies. Please try again later.");
+      setErrorMessage(
+        `Failed to fetch movies: ${error && error.message ? error.message : "unknown error"}`,
+      );
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   const loadTrendingMovies = async () => {
-    if (!isAuthenticated) return;
     try {
       const movies = await getTopSearches();
       setTrendingMovies(movies || []);
@@ -89,16 +98,14 @@ const MainApp = () => {
       skipMovieFetch.current = false;
       return;
     }
-    fetchMovies(debouncedSearchTerm);
+    const controller = new AbortController();
+    fetchMovies(debouncedSearchTerm, controller.signal);
+    return () => controller.abort();
   }, [debouncedSearchTerm]);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      loadTrendingMovies();
-    } else {
-      setTrendingMovies([]);
-    }
-  }, [isAuthenticated]);
+    loadTrendingMovies();
+  }, []);
 
   if (authLoading) {
     return (
@@ -154,37 +161,36 @@ const MainApp = () => {
             searchTerm={searchTerm}
             setSearchTerm={setSearchTerm}
             skipMovieFetch={skipMovieFetch}
+            debouncedSearchTerm={debouncedSearchTerm}
           />
         </header>
 
-        {isAuthenticated && (
-          <section className="trending">
-            <div className="flex justify-between items-center mb-1.5">
-              <h2>Your Trending Searches</h2>
-              <p className="text-amber-200 text-sm">
-                Based on your search history
-              </p>
-            </div>
-            {trendingMovies.length > 0 ? (
-              <ul>
-                {trendingMovies.map((movie, index) => (
-                  <li key={movie.$id}>
-                    <p>{index + 1}</p>
-                    <img
-                      src={movie.poster_url}
-                      alt={movie.searchTerm}
-                      onError={(e) => {
-                        e.target.src = "/H4.png";
-                      }}
-                    />
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-yellow-500">No trending movies yet</p>
-            )}
-          </section>
-        )}
+        <section className="trending">
+          <div className="flex justify-between items-center mb-1.5">
+            <h2>Trending Searches</h2>
+            <p className="text-amber-200 text-sm">
+              Based on everyone's searches
+            </p>
+          </div>
+          {trendingMovies.length > 0 ? (
+            <ul>
+              {trendingMovies.map((movie, index) => (
+                <li key={movie.$id}>
+                  <p>{index + 1}</p>
+                  <img
+                    src={movie.poster_url}
+                    alt={movie.searchTerm}
+                    onError={(e) => {
+                      e.target.src = "/H4.png";
+                    }}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-yellow-500">No trending movies yet</p>
+          )}
+        </section>
 
         {!isAuthenticated && (
           <section className="mt-20">

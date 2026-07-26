@@ -5,20 +5,26 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useDebounce } from "react-use";
 
-const Search = ({ searchTerm, setSearchTerm, skipMovieFetch }) => {
+const Search = ({
+  searchTerm,
+  setSearchTerm,
+  skipMovieFetch,
+  debouncedSearchTerm,
+}) => {
   const [suggestions, setSuggestions] = useState([]);
   const [showDropdown, setShowDropdown] = useState(false);
   const [loading, setLoading] = useState(false);
   const [skipFetch, setSkipFetch] = useState(false);
   const dropdownRef = useRef(null);
   const router = useRouter();
-  const debouncedSearchTerm = useDebounce(searchTerm, 300);
 
   useEffect(() => {
     if (skipFetch) {
       setSkipFetch(false);
       return;
     }
+
+    const controller = new AbortController();
 
     const fetchSuggestions = async () => {
       if (!debouncedSearchTerm || debouncedSearchTerm.trim().length < 2) {
@@ -28,26 +34,34 @@ const Search = ({ searchTerm, setSearchTerm, skipMovieFetch }) => {
       }
       setLoading(true);
       try {
-        const res = await fetch(
-          `https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(debouncedSearchTerm)}&page=1`,
-          {
-            headers: {
-              accept: "application/json",
-              Authorization: `Bearer ${process.env.NEXT_PUBLIC_TMDM_API_KEY}`,
-            },
-          },
-        );
+        const apiKeyRaw = process.env.NEXT_PUBLIC_TMDM_API_KEY || "";
+        const apiKey = apiKeyRaw.trim();
+        if (!apiKey) {
+          console.log("Missing TMDB API key for suggestions");
+          setLoading(false);
+          return;
+        }
+        const encodedKey = encodeURIComponent(apiKey);
+        const url = `https://api.themoviedb.org/3/search/movie?api_key=${encodedKey}&query=${encodeURIComponent(
+          debouncedSearchTerm,
+        )}&page=1`;
+        if (process.env.NODE_ENV === "development")
+          console.log("TMDB suggestions URL:", url);
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error("Failed to fetch suggestions");
         const data = await res.json();
         setSuggestions(data.results?.slice(0, 6) || []);
         setShowDropdown(true);
       } catch (err) {
-        console.log("Suggestions fetch failed:", err.message);
+        if (err.name === "AbortError") return; // a newer keystroke superseded this request
+        console.log("Suggestions fetch failed:", err.message || err);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
     fetchSuggestions();
+    return () => controller.abort();
   }, [debouncedSearchTerm, skipFetch]);
 
   useEffect(() => {
