@@ -1,4 +1,5 @@
 export default function Loading() {
+  
   return (
     <main className="min-h-screen bg-primary">
       <div className="max-w-7xl mx-auto px-5 pt-6">
