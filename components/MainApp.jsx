@@ -32,28 +32,36 @@ const MainApp = () => {
     setLoading(true);
     setErrorMessage("");
 
-    const apiKeyRaw = process.env.NEXT_PUBLIC_TMDM_API_KEY || "";
-    const apiKey = apiKeyRaw.trim();
-    if (!apiKey) {
-      setErrorMessage("Missing TMDB API key. Set NEXT_PUBLIC_TMDM_API_KEY.");
+    const apiToken = (process.env.NEXT_PUBLIC_TMDM_API_KEY || "").trim();
+    if (!apiToken) {
+      setErrorMessage("Missing TMDB API token. Set NEXT_PUBLIC_TMDM_API_KEY.");
       setLoading(false);
       return;
     }
 
     try {
-      const encodedKey = encodeURIComponent(apiKey);
       const endpoint = query
-        ? `${API_BASE_URL}/search/movie?api_key=${encodedKey}&query=${encodeURIComponent(
-            query,
-          )}&page=1`
-        : `${API_BASE_URL}/discover/movie?api_key=${encodedKey}&sort_by=popularity.desc&page=1`;
+        ? `${API_BASE_URL}/search/movie?query=${encodeURIComponent(query)}&page=1`
+        : `${API_BASE_URL}/discover/movie?sort_by=popularity.desc&page=1`;
       if (process.env.NODE_ENV === "development") {
-        const masked = endpoint.replace(/api_key=[^&]*/i, "api_key=***");
-        console.log("TMDB endpoint:", masked);
+        console.log("TMDB endpoint:", endpoint);
       }
-      const response = await fetch(endpoint, { signal });
+      const response = await fetch(endpoint, {
+        signal,
+        headers: {
+          accept: "application/json",
+          Authorization: `Bearer ${apiToken}`,
+        },
+      });
 
-      if (!response.ok) throw new Error("Failed to fetch movies");
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null);
+        console.warn("TMDB error response:", response.status, errorBody);
+        throw new Error(
+          errorBody?.status_message ||
+            `Failed to fetch movies (status ${response.status})`,
+        );
+      }
 
       const data = await response.json();
 
@@ -214,7 +222,11 @@ const MainApp = () => {
         )}
 
         <section className="all-movies mt-1.5">
-          <h2>Popular Movies</h2>
+          <h2>
+            {debouncedSearchTerm
+              ? `Results for "${debouncedSearchTerm}"`
+              : "Popular Movies"}
+          </h2>
           {loading ? (
             <Spinner />
           ) : errorMessage ? (

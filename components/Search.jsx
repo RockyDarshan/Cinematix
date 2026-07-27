@@ -18,6 +18,16 @@ const Search = ({
   const dropdownRef = useRef(null);
   const router = useRouter();
 
+  const FALLBACK_POSTER =
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 44" fill="none">
+      <rect width="32" height="44" rx="4" fill="#1a1000"/>
+      <path d="M16 13a5 5 0 100 10 5 5 0 000-10zm0 8a3 3 0 110-6 3 3 0 010 6z" fill="#a8b5db" opacity="0.5"/>
+      <circle cx="16" cy="18" r="1.2" fill="#a8b5db" opacity="0.7"/>
+    </svg>`,
+    );
+
   useEffect(() => {
     if (skipFetch) {
       setSkipFetch(false);
@@ -34,20 +44,24 @@ const Search = ({
       }
       setLoading(true);
       try {
-        const apiKeyRaw = process.env.NEXT_PUBLIC_TMDM_API_KEY || "";
-        const apiKey = apiKeyRaw.trim();
-        if (!apiKey) {
-          console.log("Missing TMDB API key for suggestions");
+        const apiToken = (process.env.NEXT_PUBLIC_TMDM_API_KEY || "").trim();
+        if (!apiToken) {
+          console.log("Missing TMDB API token for suggestions");
           setLoading(false);
           return;
         }
-        const encodedKey = encodeURIComponent(apiKey);
-        const url = `https://api.themoviedb.org/3/search/movie?api_key=${encodedKey}&query=${encodeURIComponent(
+        const url = `https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(
           debouncedSearchTerm,
         )}&page=1`;
         if (process.env.NODE_ENV === "development")
           console.log("TMDB suggestions URL:", url);
-        const res = await fetch(url, { signal: controller.signal });
+        const res = await fetch(url, {
+          signal: controller.signal,
+          headers: {
+            accept: "application/json",
+            Authorization: `Bearer ${apiToken}`,
+          },
+        });
         if (!res.ok) throw new Error("Failed to fetch suggestions");
         const data = await res.json();
         setSuggestions(data.results?.slice(0, 6) || []);
@@ -109,8 +123,21 @@ const Search = ({
             <li
               key={movie.id}
               onClick={() => handleSuggestionClick(movie)}
-              className="flex items-center justify-between px-4 py-3 hover:bg-light-100/5 cursor-pointer transition-colors border-b border-light-100/5 last:border-0"
+              className="flex items-center gap-3 justify-between px-4 py-3 hover:bg-light-100/5 cursor-pointer transition-colors border-b border-light-100/5 last:border-0"
             >
+              <img
+                src={
+                  movie.poster_path
+                    ? `https://image.tmdb.org/t/p/w92${movie.poster_path}`
+                    : FALLBACK_POSTER
+                }
+                onError={(e) => {
+                  e.target.onerror = null;
+                  e.target.src = FALLBACK_POSTER;
+                }}
+                alt={movie.title}
+                className="w-8 h-11 object-cover rounded shrink-0 bg-light-100/10"
+              />
               <div className="min-w-0 flex-1 flex flex-col">
                 <p className="text-white text-sm font-medium truncate">
                   {movie.title}

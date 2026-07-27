@@ -12,16 +12,28 @@ const getApiOptions = () => ({
   },
 });
 
-async function getMovieDetails(id) {
+async function getMovieDetails(id, retries = 2) {
   try {
     const res = await fetch(
       `${API_BASE_URL}/movie/${id}?append_to_response=credits,videos`,
       getApiOptions(),
     );
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const errorBody = await res.json().catch(() => null);
+      console.error(
+        "TMDB movie details error:",
+        res.status,
+        errorBody?.status_message || errorBody,
+      );
+      return null;
+    }
     return res.json();
   } catch (error) {
-    console.log("Movie details fetch failed:", error.message);
+    console.error("Movie details fetch failed:", error.message);
+    if (retries > 0) {
+      await new Promise((r) => setTimeout(r, 300));
+      return getMovieDetails(id, retries - 1);
+    }
     return null;
   }
 }
