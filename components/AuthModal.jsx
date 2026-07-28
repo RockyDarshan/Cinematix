@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { X, Eye, EyeOff, Mail, Lock, User } from "lucide-react";
 
-const AuthModal = ({ isOpen, onClose }) => {
+const AuthModal = ({ isOpen, onClose, message = "" }) => {
   const [isLogin, setIsLogin] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [formData, setFormData] = useState({
@@ -97,6 +97,12 @@ const AuthModal = ({ isOpen, onClose }) => {
             <X size={24} />
           </button>
         </div>
+
+        {message && (
+          <div className="mx-6 mt-4 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
+            <p className="text-amber-300 text-sm">{message}</p>
+          </div>
+        )}
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4">

@@ -11,8 +11,6 @@ import { useAuth } from "../contexts/AuthContext";
 import { getTopSearches, updateSearchCount } from "../appwrite";
 import Image from "next/image";
 
-const API_BASE_URL = "https://api.themoviedb.org/3";
-
 const MainApp = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -24,7 +22,12 @@ const MainApp = () => {
 
   const skipMovieFetch = useRef(false);
 
-  const { loading: authLoading, isAuthenticated } = useAuth();
+  const {
+    loading: authLoading,
+    isAuthenticated,
+    sessionExpired,
+    clearSessionExpired,
+  } = useAuth();
 
   useDebounce(() => setDebouncedSearchTerm(searchTerm), 500, [searchTerm]);
 
@@ -32,38 +35,22 @@ const MainApp = () => {
     setLoading(true);
     setErrorMessage("");
 
-    const apiToken = (process.env.NEXT_PUBLIC_TMDM_API_KEY || "").trim();
-    if (!apiToken) {
-      setErrorMessage("Missing TMDB API token. Set NEXT_PUBLIC_TMDM_API_KEY.");
-      setLoading(false);
-      return;
-    }
-
     try {
+      // Calls our own /api/tmdb/movies route instead of TMDB directly —
+      // the TMDB token stays server-side and is never sent to the browser.
       const endpoint = query
-        ? `${API_BASE_URL}/search/movie?query=${encodeURIComponent(query)}&page=1`
-        : `${API_BASE_URL}/discover/movie?sort_by=popularity.desc&page=1`;
-      if (process.env.NODE_ENV === "development") {
-        console.log("TMDB endpoint:", endpoint);
-      }
-      const response = await fetch(endpoint, {
-        signal,
-        headers: {
-          accept: "application/json",
-          Authorization: `Bearer ${apiToken}`,
-        },
-      });
+        ? `/api/tmdb/movies?query=${encodeURIComponent(query)}`
+        : `/api/tmdb/movies`;
+
+      const response = await fetch(endpoint, { signal });
+      const data = await response.json().catch(() => null);
 
       if (!response.ok) {
-        const errorBody = await response.json().catch(() => null);
-        console.warn("TMDB error response:", response.status, errorBody);
+        console.warn("TMDB proxy error:", response.status, data?.error);
         throw new Error(
-          errorBody?.status_message ||
-            `Failed to fetch movies (status ${response.status})`,
+          data?.error || `Failed to fetch movies (status ${response.status})`,
         );
       }
-
-      const data = await response.json();
 
       if (!data.results || data.results.length === 0) {
         setErrorMessage("No movies found.");
@@ -83,7 +70,7 @@ const MainApp = () => {
       }
     } catch (error) {
       if (error.name === "AbortError") return; // a newer request superseded this one
-      console.error("Error fetching movies:", error);
+      console.warn("Error fetching movies:", error);
       setErrorMessage(
         `Failed to fetch movies: ${error && error.message ? error.message : "unknown error"}`,
       );
@@ -114,6 +101,15 @@ const MainApp = () => {
   useEffect(() => {
     loadTrendingMovies();
   }, []);
+
+  // If an Appwrite session expires mid-use (see lib/appwrite.js /
+  // AuthContext), pop the sign-in modal with an explanatory message rather
+  // than letting authenticated actions silently fail.
+  useEffect(() => {
+    if (sessionExpired) {
+      setShowAuthModal(true);
+    }
+  }, [sessionExpired]);
 
   if (authLoading) {
     return (
@@ -169,7 +165,8 @@ const MainApp = () => {
             searchTerm={searchTerm}
             setSearchTerm={setSearchTerm}
             skipMovieFetch={skipMovieFetch}
-            debouncedSearchTerm={debouncedSearchTerm}
+            suggestions={debouncedSearchTerm ? movies.slice(0, 6) : []}
+            suggestionsLoading={loading}
           />
         </header>
 
@@ -242,7 +239,15 @@ const MainApp = () => {
 
         <AuthModal
           isOpen={showAuthModal}
-          onClose={() => setShowAuthModal(false)}
+          onClose={() => {
+            setShowAuthModal(false);
+            clearSessionExpired();
+          }}
+          message={
+            sessionExpired
+              ? "Your session has expired. Please sign in again."
+              : ""
+          }
         />
       </div>
     </main>

@@ -3,80 +3,46 @@
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { useDebounce } from "react-use";
 
-const Search = ({
-  searchTerm,
-  setSearchTerm,
-  skipMovieFetch,
-  debouncedSearchTerm,
-}) => {
-  const [suggestions, setSuggestions] = useState([]);
-  const [showDropdown, setShowDropdown] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [skipFetch, setSkipFetch] = useState(false);
-  const dropdownRef = useRef(null);
-  const router = useRouter();
-
-  const FALLBACK_POSTER =
-    "data:image/svg+xml;utf8," +
-    encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 44" fill="none">
+// Inline SVG data URI — has zero network dependency, so it can never
+// itself fail to load, unlike a fallback pointing at a file on disk.
+const FALLBACK_POSTER =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 44" fill="none">
       <rect width="32" height="44" rx="4" fill="#1a1000"/>
       <path d="M16 13a5 5 0 100 10 5 5 0 000-10zm0 8a3 3 0 110-6 3 3 0 010 6z" fill="#a8b5db" opacity="0.5"/>
       <circle cx="16" cy="18" r="1.2" fill="#a8b5db" opacity="0.7"/>
     </svg>`,
-    );
+  );
+
+// Suggestions are now passed down as a prop (a slice of MainApp's already-
+// fetched `movies`) instead of this component running its own independent
+// TMDB request. This cuts the TMDB calls per search in half and keeps the
+// dropdown and the main grid perfectly in sync, since they share one fetch.
+const Search = ({
+  searchTerm,
+  setSearchTerm,
+  skipMovieFetch,
+  suggestions = [],
+  suggestionsLoading = false,
+}) => {
+  const [showDropdown, setShowDropdown] = useState(false);
+  const dropdownRef = useRef(null);
+  const router = useRouter();
 
   useEffect(() => {
-    if (skipFetch) {
-      setSkipFetch(false);
-      return;
-    }
+    setShowDropdown(suggestions.length > 0);
+  }, [suggestions]);
 
-    const controller = new AbortController();
-
-    const fetchSuggestions = async () => {
-      if (!debouncedSearchTerm || debouncedSearchTerm.trim().length < 2) {
-        setSuggestions([]);
-        setShowDropdown(false);
-        return;
-      }
-      setLoading(true);
-      try {
-        const apiToken = (process.env.NEXT_PUBLIC_TMDM_API_KEY || "").trim();
-        if (!apiToken) {
-          console.log("Missing TMDB API token for suggestions");
-          setLoading(false);
-          return;
-        }
-        const url = `https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(
-          debouncedSearchTerm,
-        )}&page=1`;
-        if (process.env.NODE_ENV === "development")
-          console.log("TMDB suggestions URL:", url);
-        const res = await fetch(url, {
-          signal: controller.signal,
-          headers: {
-            accept: "application/json",
-            Authorization: `Bearer ${apiToken}`,
-          },
-        });
-        if (!res.ok) throw new Error("Failed to fetch suggestions");
-        const data = await res.json();
-        setSuggestions(data.results?.slice(0, 6) || []);
-        setShowDropdown(true);
-      } catch (err) {
-        if (err.name === "AbortError") return; // a newer keystroke superseded this request
-        console.log("Suggestions fetch failed:", err.message || err);
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    };
-
-    fetchSuggestions();
-    return () => controller.abort();
-  }, [debouncedSearchTerm, skipFetch]);
+  // Warm up each suggestion's route as soon as it appears, so clicking one
+  // later navigates instantly instead of triggering an on-demand compile
+  // (mainly relevant in `next dev`; production builds are pre-compiled).
+  useEffect(() => {
+    suggestions.forEach((movie) => {
+      router.prefetch(`/movie/${movie.id}`);
+    });
+  }, [suggestions, router]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -89,10 +55,8 @@ const Search = ({
   }, []);
 
   const handleSuggestionClick = (movie) => {
-    setSkipFetch(true);
     if (skipMovieFetch) skipMovieFetch.current = true;
     setShowDropdown(false);
-    setSuggestions([]);
     setSearchTerm("");
     router.push(`/movie/${movie.id}`);
   };
@@ -110,7 +74,7 @@ const Search = ({
           onKeyDown={(e) => e.key === "Escape" && setShowDropdown(false)}
           autoComplete="off"
         />
-        {loading && (
+        {suggestionsLoading && (
           <div className="absolute right-3 top-1/2 -translate-y-1/2">
             <div className="w-4 h-4 border-2 border-amber-400/30 border-t-amber-400 rounded-full animate-spin" />
           </div>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import MovieCard from "../../../components/MovieCard";
 import Image from "next/image";
+import { cache } from "react";
 
 const API_BASE_URL = "https://api.themoviedb.org/3";
 
@@ -12,7 +13,11 @@ const getApiOptions = () => ({
   },
 });
 
-async function getMovieDetails(id, retries = 2) {
+// Wrapped in React's cache() so that if generateMetadata() and the page
+// component both call getMovieDetails(id) with the same id during the same
+// request, only one actual fetch happens — the second call reuses the
+// first's result instead of hitting TMDB twice.
+const getMovieDetails = cache(async function getMovieDetails(id, retries = 2) {
   try {
     const res = await fetch(
       `${API_BASE_URL}/movie/${id}?append_to_response=credits,videos`,
@@ -31,14 +36,14 @@ async function getMovieDetails(id, retries = 2) {
   } catch (error) {
     console.error("Movie details fetch failed:", error.message);
     if (retries > 0) {
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => setTimeout(r, 800));
       return getMovieDetails(id, retries - 1);
     }
     return null;
   }
-}
+});
 
-async function getSimilarMovies(id) {
+const getSimilarMovies = cache(async function getSimilarMovies(id) {
   try {
     const res = await fetch(
       `${API_BASE_URL}/movie/${id}/similar?page=1`,
@@ -51,7 +56,7 @@ async function getSimilarMovies(id) {
     console.log("Similar movies fetch failed:", error.message);
     return [];
   }
-}
+});
 
 export async function generateMetadata({ params }) {
   const { id } = await params;

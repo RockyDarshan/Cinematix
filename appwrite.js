@@ -3,7 +3,13 @@ import authService from "./appwrite/auth";
 
 const PROJECT_ID = process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID;
 const DATABASE_ID = process.env.NEXT_PUBLIC_APPWRITE_DATABASE;
-const COLLECTION_ID = process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_ID;
+
+// Global trending only — no per-user search history is stored anymore.
+// Attributes: searchTerm (string), count (integer), movie_id (integer),
+// poster_url (string, nullable), lastSearched (datetime).
+// Permissions: "Any" -> read; "All users" -> create + update.
+const TRENDING_COLLECTION_ID =
+  process.env.NEXT_PUBLIC_APPWRITE_TRENDING_COLLECTION_ID;
 
 const client = new Client()
   .setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT)
@@ -11,37 +17,87 @@ const client = new Client()
 
 const database = new Databases(client);
 
+// Turns a search term into a stable, Appwrite-safe document ID, so each
+// term maps to exactly one trending document we can read/write directly by
+// ID (get/update/create) instead of querying the whole collection for it.
+const slugifyForDocId = (text) => {
+  const slug = text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 30);
+  return `trend-${slug || "unknown"}`;
+};
+
+// Lets the rest of the app know an Appwrite call expected a logged-in user
+// but didn't get one — most likely because the session expired mid-use
+// rather than the user never being logged in. AuthContext listens for this
+// and clears the user + prompts re-login. See contexts/AuthContext.jsx.
+const notifySessionExpired = () => {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("appwrite:session-expired"));
+  }
+};
+
+const requireUser = async () => {
+  const user = await authService.getCurrentUser();
+  if (!user) {
+    notifySessionExpired();
+    throw new Error("User not authenticated");
+  }
+  return user;
+};
+
+// Increments the GLOBAL trending count for a search term. No per-user
+// record is kept anymore — everyone contributes to and sees the same list.
 export const updateSearchCount = async (searchTerm, movie) => {
   try {
-    const user = await authService.getCurrentUser();
-    if (!user) throw new Error("User not authenticated");
+    await requireUser(); // still requires login to contribute, same as before
 
-    console.log("📌 updateSearchCount called:", { searchTerm, movie, user });
+    if (!TRENDING_COLLECTION_ID) {
+      console.warn(
+        "NEXT_PUBLIC_APPWRITE_TRENDING_COLLECTION_ID is not set — trending counts are not being recorded. See lib/appwrite.js.",
+      );
+      return;
+    }
 
-    const result = await database.listDocuments(DATABASE_ID, COLLECTION_ID, [
-      Query.equal("searchTerm", searchTerm),
-      Query.equal("userId", user.$id),
-    ]);
-
-    if (result.documents.length > 0) {
-      const doc = result.documents[0];
-      await database.updateDocument(DATABASE_ID, COLLECTION_ID, doc.$id, {
-        count: doc.count + 1,
-        lastSearched: new Date(),
-      });
-    } else {
-      await database.createDocument(DATABASE_ID, COLLECTION_ID, ID.unique(), {
-        searchTerm,
-        count: 1,
-        movie_id: movie.id,
-        poster_url: movie.poster_path
-          ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
-          : null,
-        userId: user.$id,
-        userName: user.name,
-        userEmail: user.email,
-        lastSearched: new Date(),
-      });
+    const trendingDocId = slugifyForDocId(searchTerm);
+    try {
+      const trendingDoc = await database.getDocument(
+        DATABASE_ID,
+        TRENDING_COLLECTION_ID,
+        trendingDocId,
+      );
+      await database.updateDocument(
+        DATABASE_ID,
+        TRENDING_COLLECTION_ID,
+        trendingDocId,
+        {
+          count: trendingDoc.count + 1,
+          lastSearched: new Date(),
+          movie_id: movie.id,
+          poster_url: movie.poster_path
+            ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
+            : trendingDoc.poster_url,
+        },
+      );
+    } catch (error) {
+      // No document for this term yet — create the first one.
+      await database.createDocument(
+        DATABASE_ID,
+        TRENDING_COLLECTION_ID,
+        trendingDocId,
+        {
+          searchTerm,
+          count: 1,
+          movie_id: movie.id,
+          poster_url: movie.poster_path
+            ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
+            : null,
+          lastSearched: new Date(),
+        },
+      );
     }
   } catch (error) {
     console.error("Error updating search count:", error);
@@ -49,87 +105,26 @@ export const updateSearchCount = async (searchTerm, movie) => {
   }
 };
 
+// Reads the global trending list directly from the trending collection —
+// just the top 6 by count, no per-user data involved at all.
 export const getTopSearches = async () => {
   try {
-    const pageSize = 100; // Appwrite's max per-request page size
-    let cursor = undefined;
-    const allDocs = [];
-
-    while (true) {
-      const queries = [Query.limit(pageSize)];
-      if (cursor) queries.push(Query.cursorAfter(cursor));
-
-      const page = await database.listDocuments(
-        DATABASE_ID,
-        COLLECTION_ID,
-        queries,
+    if (!TRENDING_COLLECTION_ID) {
+      console.warn(
+        "NEXT_PUBLIC_APPWRITE_TRENDING_COLLECTION_ID is not set — cannot fetch trending searches.",
       );
-      allDocs.push(...page.documents);
-
-      if (page.documents.length < pageSize) break;
-      cursor = page.documents[page.documents.length - 1].$id;
+      return [];
     }
 
-    const bySearchTerm = new Map();
-    for (const doc of allDocs) {
-      const key = doc.searchTerm;
-      const existing = bySearchTerm.get(key);
-      if (existing) {
-        existing.count += doc.count;
-        if (new Date(doc.lastSearched) > new Date(existing.lastSearched)) {
-          existing.lastSearched = doc.lastSearched;
-          existing.poster_url = doc.poster_url;
-          existing.movie_id = doc.movie_id;
-        }
-      } else {
-        bySearchTerm.set(key, { ...doc });
-      }
-    }
-
-    return Array.from(bySearchTerm.values())
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 6);
-  } catch (error) {
-    console.error("Error fetching top searches:", error);
-    return [];
-  }
-};
-
-export const getUserSearchHistory = async (limit = 20) => {
-  try {
-    const user = await authService.getCurrentUser();
-    if (!user) throw new Error("User not authenticated");
-
-    const result = await database.listDocuments(DATABASE_ID, COLLECTION_ID, [
-      Query.equal("userId", user.$id),
-      Query.orderDesc("lastSearched"),
-      Query.limit(limit),
-    ]);
+    const result = await database.listDocuments(
+      DATABASE_ID,
+      TRENDING_COLLECTION_ID,
+      [Query.orderDesc("count"), Query.limit(6)],
+    );
 
     return result.documents;
   } catch (error) {
-    console.error("Error fetching search history:", error);
+    console.error("Error fetching top searches:", error);
     return [];
-  }
-};
-
-export const clearUserSearchHistory = async () => {
-  try {
-    const user = await authService.getCurrentUser();
-    if (!user) throw new Error("User not authenticated");
-
-    const result = await database.listDocuments(DATABASE_ID, COLLECTION_ID, [
-      Query.equal("userId", user.$id),
-    ]);
-
-    const deletePromises = result.documents.map((doc) =>
-      database.deleteDocument(DATABASE_ID, COLLECTION_ID, doc.$id),
-    );
-    await Promise.all(deletePromises);
-
-    return { success: true, deletedCount: result.documents.length };
-  } catch (error) {
-    console.error("Error clearing search history:", error);
-    throw error;
   }
 };
