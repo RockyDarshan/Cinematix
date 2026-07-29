@@ -1,5 +1,19 @@
 const API_BASE_URL = "https://api.themoviedb.org/3";
 
+// Retries a transient network failure (e.g. an intermittent DNS/connection
+// blip) before giving up — same pattern used in the movie details page.
+async function fetchWithRetry(endpoint, options, retries = 2) {
+  try {
+    return await fetch(endpoint, options);
+  } catch (error) {
+    if (retries > 0) {
+      await new Promise((r) => setTimeout(r, 800));
+      return fetchWithRetry(endpoint, options, retries - 1);
+    }
+    throw error;
+  }
+}
+
 // Server-only proxy for the movie grid + search-suggestions dropdown.
 // The browser calls THIS route (e.g. /api/tmdb/movies?query=batman) instead
 // of hitting TMDB directly, so the TMDB token never has to be shipped to
@@ -22,7 +36,7 @@ export async function GET(request) {
     : `${API_BASE_URL}/discover/movie?sort_by=popularity.desc&page=1`;
 
   try {
-    const res = await fetch(endpoint, {
+    const res = await fetchWithRetry(endpoint, {
       headers: {
         accept: "application/json",
         Authorization: `Bearer ${apiToken}`,
