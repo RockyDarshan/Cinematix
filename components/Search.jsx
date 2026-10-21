@@ -24,6 +24,7 @@ const Search = ({
   searchTerm,
   setSearchTerm,
   skipMovieFetch,
+  onSelect,
   suggestions = [],
   suggestionsLoading = false,
 }) => {
@@ -34,15 +35,6 @@ const Search = ({
   useEffect(() => {
     setShowDropdown(suggestions.length > 0);
   }, [suggestions]);
-
-  // Warm up each suggestion's route as soon as it appears, so clicking one
-  // later navigates instantly instead of triggering an on-demand compile
-  // (mainly relevant in `next dev`; production builds are pre-compiled).
-  useEffect(() => {
-    suggestions.forEach((movie) => {
-      router.prefetch(`/movie/${movie.id}`);
-    });
-  }, [suggestions, router]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -55,6 +47,7 @@ const Search = ({
   }, []);
 
   const handleSuggestionClick = (movie) => {
+    onSelect?.(movie, searchTerm);
     if (skipMovieFetch) skipMovieFetch.current = true;
     setShowDropdown(false);
     setSearchTerm("");
