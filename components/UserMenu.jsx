@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useAuth } from "../contexts/AuthContext";
-import { User, LogOut, Settings, ChevronDown } from "lucide-react";
+import { LogOut, ChevronDown } from "lucide-react";
 
 const UserMenu = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -96,22 +96,6 @@ const UserMenu = () => {
           </div>
 
           <div className="py-1">
-            <button
-              onClick={() => setIsOpen(false)}
-              className="w-full px-4 py-3 text-left flex items-center space-x-3 hover:bg-light-100/5 transition-colors text-gray-100 hover:text-white"
-            >
-              <User size={18} />
-              <span className="text-sm">Profile Settings</span>
-            </button>
-
-            <button
-              onClick={() => setIsOpen(false)}
-              className="w-full px-4 py-3 text-left flex items-center space-x-3 hover:bg-light-100/5 transition-colors text-gray-100 hover:text-white"
-            >
-              <Settings size={18} />
-              <span className="text-sm">Preferences</span>
-            </button>
-
             <div className="border-t border-light-100/10 my-1"></div>
 
             <button
