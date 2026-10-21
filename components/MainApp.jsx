@@ -9,7 +9,7 @@ import UserMenu from "./UserMenu";
 import { useDebounce } from "react-use";
 import { useAuth } from "../contexts/AuthContext";
 import { getTopSearches, updateSearchCount } from "../appwrite";
-import Image from "next/image";
+import Link from "next/link";
 
 const MainApp = () => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -59,15 +59,6 @@ const MainApp = () => {
       }
 
       setMovies(data.results || []);
-
-      if (query && data.results.length > 0 && isAuthenticated) {
-        try {
-          await updateSearchCount(query, data.results[0]);
-          await loadTrendingMovies();
-        } catch (error) {
-          console.log("Failed to update search count:", error);
-        }
-      }
     } catch (error) {
       if (error.name === "AbortError") return; // a newer request superseded this one
       console.warn("Error fetching movies:", error);
@@ -110,6 +101,16 @@ const MainApp = () => {
       setShowAuthModal(true);
     }
   }, [sessionExpired]);
+
+  const handleMovieSelect = async (movie, term) => {
+    if (!term?.trim() || !isAuthenticated) return;
+    try {
+      await updateSearchCount(term.trim(), movie);
+      await loadTrendingMovies();
+    } catch (e) {
+      console.log("Failed to update search count:", e);
+    }
+  };
 
   if (authLoading) {
     return (
@@ -165,6 +166,7 @@ const MainApp = () => {
             searchTerm={searchTerm}
             setSearchTerm={setSearchTerm}
             skipMovieFetch={skipMovieFetch}
+            onSelect={handleMovieSelect}
             suggestions={debouncedSearchTerm ? movies.slice(0, 6) : []}
             suggestionsLoading={loading}
           />
@@ -182,13 +184,15 @@ const MainApp = () => {
               {trendingMovies.map((movie, index) => (
                 <li key={movie.$id}>
                   <p>{index + 1}</p>
-                  <img
-                    src={movie.poster_url}
-                    alt={movie.searchTerm}
-                    onError={(e) => {
-                      e.target.src = "/H4.png";
-                    }}
-                  />
+                  <Link href={`/movie/${movie.movie_id}`} className="contents">
+                    <img
+                      src={movie.poster_url}
+                      alt={movie.searchTerm}
+                      onError={(e) => {
+                        e.target.src = "/H4.png";
+                      }}
+                    />
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -204,9 +208,8 @@ const MainApp = () => {
                 Discover Your Next Favorite Movie
               </h2>
               <p className="text-gray-100 mb-6 max-w-2xl mx-auto">
-                Sign up to get personalized movie recommendations, save your
-                favorite searches, and see trending movies based on what you
-                love most.
+                Create a free account to contribute to Trending Searches and see
+                what other movie fans are looking for.
               </p>
               <button
                 onClick={() => setShowAuthModal(true)}
@@ -231,7 +234,15 @@ const MainApp = () => {
           ) : (
             <ul>
               {movies.map((movie) => (
-                <MovieCard key={movie.id} movie={movie} />
+                <MovieCard
+                  key={movie.id}
+                  movie={movie}
+                  onSelect={
+                    debouncedSearchTerm
+                      ? (m) => handleMovieSelect(m, debouncedSearchTerm)
+                      : undefined
+                  }
+                />
               ))}
             </ul>
           )}
