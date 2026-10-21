@@ -2,6 +2,7 @@ import Link from "next/link";
 import MovieCard from "../../../components/MovieCard";
 import Image from "next/image";
 import { cache } from "react";
+import { notFound } from "next/navigation";
 
 const API_BASE_URL = "https://api.themoviedb.org/3";
 
@@ -11,6 +12,7 @@ const getApiOptions = () => ({
     accept: "application/json",
     Authorization: `Bearer ${process.env.TMDB_API_KEY}`,
   },
+  next: { revalidate: 3600 },
 });
 
 // Wrapped in React's cache() so that if generateMetadata() and the page
@@ -62,7 +64,7 @@ export async function generateMetadata({ params }) {
   const { id } = await params;
   const movie = await getMovieDetails(id);
   return {
-    title: movie ? `${movie.title} — MovieVerse` : "Movie — MovieVerse",
+    title: movie ? `${movie.title} — Cinematix` : "Movie — Cinematix",
     description: movie?.overview || "",
   };
 }
@@ -75,21 +77,7 @@ export default async function MoviePage({ params }) {
     getSimilarMovies(id),
   ]);
 
-  if (!movie) {
-    return (
-      <main className="min-h-screen bg-primary flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-white text-4xl mb-4">Movie not found</p>
-          <Link
-            href="/"
-            className="px-6 py-3 bg-linear-to-r from-[#FCD34D] to-[#F59E0B] text-black font-bold rounded-lg"
-          >
-            Back to Home
-          </Link>
-        </div>
-      </main>
-    );
-  }
+  if (!movie) notFound();
 
   const trailer = movie.videos?.results?.find(
     (v) => v.type === "Trailer" && v.site === "YouTube",
@@ -161,7 +149,7 @@ export default async function MoviePage({ params }) {
               src={
                 movie.poster_path
                   ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
-                  : "/.png"
+                  : "/H4.png"
               }
               alt={movie.title}
               width={256}
