@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import authService from "../appwrite/auth.js";
 
-const AuthContext = createContext({});
+const AuthContext = createContext(null);
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
