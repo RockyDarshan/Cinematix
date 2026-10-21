@@ -54,7 +54,7 @@
   & > ul > li > p {
     @apply fancy-text mt-5.5 text-nowrap;
   }
-  & > ul > li > img {
+  & > ul > li  img {
     @apply w-31.75 h-40.75 rounded-lg object-cover -ml-3.5;
   }
 }
