@@ -20,7 +20,7 @@ async function fetchWithRetry(endpoint, options, retries = 2) {
 // the client as a NEXT_PUBLIC_* env var.
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
-  const query = searchParams.get("query")?.trim() || "";
+  const query = searchParams.get("query")?.trim().slice(0, 100) || "";
 
   const apiToken = (process.env.TMDB_API_KEY || "").trim();
   if (!apiToken) {

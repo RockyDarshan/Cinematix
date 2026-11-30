@@ -57,7 +57,7 @@ export const updateSearchCount = async (searchTerm, movie) => {
 
     if (!TRENDING_COLLECTION_ID) {
       console.warn(
-        "NEXT_PUBLIC_APPWRITE_TRENDING_COLLECTION_ID is not set — trending counts are not being recorded. See lib/appwrite.js.",
+        "NEXT_PUBLIC_APPWRITE_TRENDING_COLLECTION_ID is not set — trending counts are not being recorded. See appwrite.js.",
       );
       return;
     }
