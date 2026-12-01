@@ -20,6 +20,10 @@ const MainApp = () => {
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
   const [showAuthModal, setShowAuthModal] = useState(false);
 
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+
   const skipMovieFetch = useRef(false);
 
   const {
@@ -59,6 +63,8 @@ const MainApp = () => {
       }
 
       setMovies(data.results || []);
+      setPage(1);
+      setTotalPages(data.total_pages || 1);
     } catch (error) {
       if (error.name === "AbortError") return; // a newer request superseded this one
       console.warn("Error fetching movies:", error);
@@ -109,6 +115,36 @@ const MainApp = () => {
       await loadTrendingMovies();
     } catch (e) {
       console.log("Failed to update search count:", e);
+    }
+  };
+
+  const loadMore = async () => {
+    const next = page + 1;
+    setLoadingMore(true);
+    try {
+      const endpoint =
+        `/api/tmdb/movies?page=${next}` +
+        (debouncedSearchTerm
+          ? `&query=${encodeURIComponent(debouncedSearchTerm)}`
+          : "");
+      const response = await fetch(endpoint);
+      const data = await response.json().catch(() => null);
+      if (!response.ok)
+        throw new Error(data?.error || "Failed to load more movies");
+
+      setMovies((prev) => {
+        const seen = new Set(prev.map((m) => m.id)); // TMDB can repeat movies across pages
+        return [
+          ...prev,
+          ...(data.results || []).filter((m) => !seen.has(m.id)),
+        ];
+      });
+      setPage(next);
+      setTotalPages(data.total_pages || next);
+    } catch (error) {
+      setErrorMessage(error.message);
+    } finally {
+      setLoadingMore(false);
     }
   };
 
@@ -232,19 +268,32 @@ const MainApp = () => {
           ) : errorMessage ? (
             <p className="text-red-400">{errorMessage}</p>
           ) : (
-            <ul>
-              {movies.map((movie) => (
-                <MovieCard
-                  key={movie.id}
-                  movie={movie}
-                  onSelect={
-                    debouncedSearchTerm
-                      ? (m) => handleMovieSelect(m, debouncedSearchTerm)
-                      : undefined
-                  }
-                />
-              ))}
-            </ul>
+            <>
+              <ul>
+                {movies.map((movie) => (
+                  <MovieCard
+                    key={movie.id}
+                    movie={movie}
+                    onSelect={
+                      debouncedSearchTerm
+                        ? (m) => handleMovieSelect(m, debouncedSearchTerm)
+                        : undefined
+                    }
+                  />
+                ))}
+              </ul>
+              {page < totalPages && (
+                <div className="flex justify-center mt-8">
+                  <button
+                    onClick={loadMore}
+                    disabled={loadingMore}
+                    className="px-6 py-3 bg-linear-to-r from-[#FCD34D] to-[#F59E0B] text-black font-bold rounded-lg hover:opacity-90 transition-opacity disabled:opacity-60"
+                  >
+                    {loadingMore ? "Loading..." : "Load more"}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </section>
 

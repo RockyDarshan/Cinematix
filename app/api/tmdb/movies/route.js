@@ -21,6 +21,10 @@ async function fetchWithRetry(endpoint, options, retries = 2) {
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const query = searchParams.get("query")?.trim().slice(0, 100) || "";
+  const page = Math.min(
+    Math.max(parseInt(searchParams.get("page") || "1", 10) || 1, 1),
+    500,
+  );
 
   const apiToken = (process.env.TMDB_API_KEY || "").trim();
   if (!apiToken) {
@@ -32,8 +36,8 @@ export async function GET(request) {
   }
 
   const endpoint = query
-    ? `${API_BASE_URL}/search/movie?query=${encodeURIComponent(query)}&page=1`
-    : `${API_BASE_URL}/discover/movie?sort_by=popularity.desc&page=1`;
+    ? `${API_BASE_URL}/search/movie?query=${encodeURIComponent(query)}&page=${page}`
+    : `${API_BASE_URL}/discover/movie?sort_by=popularity.desc&page=${page}`;
 
   try {
     const res = await fetchWithRetry(endpoint, {
