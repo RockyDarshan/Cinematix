@@ -132,11 +132,15 @@ export default async function MoviePage({ params }) {
       <div className="relative">
         {movie.backdrop_path && (
           <div className="absolute inset-0 h-130 overflow-hidden">
-            <img
-              src={`https://image.tmdb.org/t/p/original${movie.backdrop_path}`}
+            <Image
+              src={`https://image.tmdb.org/t/p/w1280${movie.backdrop_path}`}
               alt={movie.title}
-              className="w-full h-full object-cover object-top"
+              fill
+              priority
+              sizes="100vw"
+              className="object-cover object-top"
             />
+
             <div className="absolute inset-0 bg-linear-to-b from-primary/30 via-primary/75 to-primary" />
           </div>
         )}
@@ -313,13 +317,15 @@ export default async function MoviePage({ params }) {
                 className="shrink-0 w-28 text-center"
               >
                 <div className="w-20 h-20 mx-auto rounded-full overflow-hidden bg-dark-100 border-2 border-light-100/10 mb-2">
-                  <img
+                  <Image
                     src={
                       actor.profile_path
                         ? `https://image.tmdb.org/t/p/w185${actor.profile_path}`
                         : "/H4.png"
                     }
                     alt={actor.name}
+                    width={80}
+                    height={80}
                     className="w-full h-full object-cover"
                   />
                 </div>
