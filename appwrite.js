@@ -49,60 +49,18 @@ const requireUser = async () => {
   return user;
 };
 
-// Increments the GLOBAL trending count for a search term. No per-user
-// record is kept anymore — everyone contributes to and sees the same list.
 export const updateSearchCount = async (searchTerm, movie) => {
-  try {
-    await requireUser(); // still requires login to contribute, same as before
-
-    if (!TRENDING_COLLECTION_ID) {
-      console.warn(
-        "NEXT_PUBLIC_APPWRITE_TRENDING_COLLECTION_ID is not set — trending counts are not being recorded. See appwrite.js.",
-      );
-      return;
-    }
-
-    const trendingDocId = slugifyForDocId(searchTerm);
-    try {
-      const trendingDoc = await database.getDocument(
-        DATABASE_ID,
-        TRENDING_COLLECTION_ID,
-        trendingDocId,
-      );
-      await database.updateDocument(
-        DATABASE_ID,
-        TRENDING_COLLECTION_ID,
-        trendingDocId,
-        {
-          count: trendingDoc.count + 1,
-          lastSearched: new Date(),
-          movie_id: movie.id,
-          poster_url: movie.poster_path
-            ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
-            : trendingDoc.poster_url,
-        },
-      );
-    } catch (error) {
-      // No document for this term yet — create the first one.
-      await database.createDocument(
-        DATABASE_ID,
-        TRENDING_COLLECTION_ID,
-        trendingDocId,
-        {
-          searchTerm,
-          count: 1,
-          movie_id: movie.id,
-          poster_url: movie.poster_path
-            ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
-            : null,
-          lastSearched: new Date(),
-        },
-      );
-    }
-  } catch (error) {
-    console.error("Error updating search count:", error);
-    throw error;
-  }
+  await requireUser(); // still triggers the session-expired event if needed
+  const { jwt } = await authService.account.createJWT();
+  const res = await fetch("/api/trending", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${jwt}`,
+    },
+    body: JSON.stringify({ term: searchTerm, movieId: movie.id }),
+  });
+  if (!res.ok) throw new Error("Trending update failed");
 };
 
 // Reads the global trending list directly from the trending collection —
