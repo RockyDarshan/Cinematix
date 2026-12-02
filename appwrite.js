@@ -54,11 +54,16 @@ export const updateSearchCount = async (searchTerm, movie) => {
   const { jwt } = await authService.account.createJWT();
   const res = await fetch("/api/trending", {
     method: "POST",
+    keepalive: true,
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${jwt}`,
     },
-    body: JSON.stringify({ term: searchTerm, movieId: movie.id }),
+    body: JSON.stringify({
+      term: searchTerm,
+      movieId: movie.id,
+      posterPath: movie.poster_path || null,
+    }),
   });
   if (!res.ok) throw new Error("Trending update failed");
 };
