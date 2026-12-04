@@ -1,3 +1,5 @@
+import { rateLimit, clientIp } from "../../../../lib/rateLimit";
+
 const API_BASE_URL = "https://api.themoviedb.org/3";
 
 // Retries a transient network failure (e.g. an intermittent DNS/connection
@@ -19,6 +21,13 @@ async function fetchWithRetry(endpoint, options, retries = 2) {
 // of hitting TMDB directly, so the TMDB token never has to be shipped to
 // the client as a NEXT_PUBLIC_* env var.
 export async function GET(request) {
+  const limited = rateLimit(`movies:${clientIp(request)}`, 60, 60 * 1000); // 60 per minute
+  if (!limited.ok) {
+    return Response.json(
+      { error: "Too many requests. Please wait a moment." },
+      { status: 429, headers: { "Retry-After": String(limited.retryAfter) } },
+    );
+  }
   const { searchParams } = new URL(request.url);
   const query = searchParams.get("query")?.trim().slice(0, 100) || "";
   const page = Math.min(

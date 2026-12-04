@@ -1,83 +1,138 @@
 # Cinematix
 
-A movie discovery app built with Next.js (App Router), React, Appwrite and the TMDB API. Search movies with live suggestions, browse popular titles, open detailed movie pages, and see what other people are searching for.
+Cinematix is a responsive movie discovery web app built with Next.js, React,
+TMDB, and Appwrite. Users can browse popular movies, search with live
+suggestions, open detailed movie pages, and contribute to a global trending
+list when signed in.
 
 **Live demo:** https://cinematix-three.vercel.app/
 
-> Cinematix started from a tutorial's basic movie search app. The architecture described below (server-side API proxy, cached server-rendered pages, authentication with session handling, click-based trending written by a server route) was added on top of it.
-
----
-
 ## Features
 
-- **Search with live suggestions:** debounced input, a suggestions dropdown, and cancellation of outdated requests so slow responses never overwrite newer ones
-- **Popular movies grid** with a **Load more** button
-- **Movie detail pages:** overview, cast, trailer, production companies, ratings and similar movies, rendered on the server with per-movie page titles and descriptions
-- **Authentication** with Appwrite (email and password), including a sign-in prompt when a session expires
-- **Trending Searches:** a global list ranked by results that people actually click, updated by a verified server route
-- **Server-side TMDB proxy:** the API token never reaches the browser
-- **Error handling:** loading skeletons, a not-found page, an error page, and retry logic for short network failures
+- Browse popular movies from TMDB
+- Search movies with a 500 ms debounce
+- See live search suggestions while typing
+- Cancel outdated search requests when a newer search is made
+- Load additional result pages from the same search
+- Open a movie detail page with:
+  - Poster and backdrop
+  - Overview and genres
+  - Rating, runtime, release date, status, budget, and box office
+  - Director, writers, and top cast
+  - Production companies
+  - A YouTube trailer link when TMDB provides a trailer
+  - Similar movies
+- Create an Appwrite account and sign in with email/password
+- Sign out from the user menu
+- Display trending movies based on authenticated movie selections
+- Show session-expired messages and reopen the sign-in modal
+- Handle loading, retry, and not-found states
 
----
+## How It Works
 
-## Tech stack
+### Home and Search
 
-| Layer         | Technology                                      |
-| ------------- | ----------------------------------------------- |
-| Framework     | Next.js 15 (App Router), React 19               |
-| Styling       | Tailwind CSS 4                                  |
-| Auth and data | Appwrite (accounts and the trending collection) |
-| Movie data    | TMDB API                                        |
-| Server SDK    | node-appwrite (trending writes)                 |
-| Hosting       | Vercel                                          |
+The home page starts by requesting the first page of popular movies. Typing in
+the search field waits 500 ms before fetching matching TMDB results. The
+`Search` component uses the same movie list for its suggestions, so it does not
+make an independent TMDB request.
 
----
+The browser uses an `AbortController` for each search effect. When the search
+term changes, the previous request is aborted if it is still running. Selecting
+a suggestion closes the dropdown, clears the search field, and navigates to the
+movie detail route.
 
-## How it works
+### Movie Data
 
+The TMDB read access token is kept in `TMDB_API_KEY` on the server. Browser
+requests go through `/api/tmdb/movies`, which validates the query and page,
+adds the server-side authorization header, and forwards the response.
+
+Movie detail and metadata requests go directly from server components to TMDB.
+Those detail responses are cached for one hour. React `cache()` is used so
+`generateMetadata()` and the page component can reuse one detail request during
+the same render.
+
+### Authentication
+
+Appwrite handles account creation, email/password sessions, session lookup,
+profile updates, and logout. `AuthContext` provides the current user and
+authentication state to the rest of the app.
+
+If an authenticated action discovers that the Appwrite session is no longer
+valid, the app clears the stale user state and opens a sign-in modal.
+
+### Trending Movies
+
+Trending is based on movie selections, not every search keystroke:
+
+1. The user signs in.
+2. The user selects a movie from search suggestions or the search result grid.
+3. The browser creates an Appwrite JWT and calls `/api/trending`.
+4. The server verifies the JWT and checks the authenticated user.
+5. The server creates or updates the Appwrite row whose ID is `movie-<id>`.
+6. The movie count is increased and `lastSearched` is refreshed.
+7. The home page reads up to six rows ordered by descending count.
+
+The server route also has a per-user rate limit of 30 counted selections per
+hour. The TMDB movie proxy is limited to 60 requests per minute per detected
+IP. These limits use an in-memory map and are reset when a server instance
+restarts.
+
+## Tech Stack
+
+| Area           | Technology                   |
+| -------------- | ---------------------------- |
+| Framework      | Next.js 15 App Router        |
+| UI             | React 19                     |
+| Styling        | Tailwind CSS 4               |
+| Authentication | Appwrite Account API         |
+| Trending data  | Appwrite Database/Tables API |
+| Movie data     | TMDB API                     |
+| Server SDK     | `node-appwrite`              |
+| Browser SDK    | `appwrite`                   |
+| Icons          | `lucide-react`               |
+| Hosting        | Vercel                       |
+
+## Project Structure
+
+```text
+app/
+  api/
+    tmdb/movies/route.js       TMDB search and popular-movie proxy
+    trending/route.js          Verified trending row updates
+  movie/[id]/page.jsx          Server-rendered movie details
+  layout.jsx                   Global layout and AuthProvider
+  page.jsx                     Main app entry
+  error.jsx                    Retryable application error state
+  loading.jsx                  Route loading state
+  not-found.jsx                Missing movie state
+
+appwrite/
+  auth.js                      Appwrite account operations
+
+appwrite.js                    Appwrite database reads and trending requests
+contexts/AuthContext.jsx        Shared authentication state
+components/
+  AuthModal.jsx                Sign-in and registration modal
+  MainApp.jsx                  Search, popular movies, and trending UI
+  MovieCard.jsx                Movie card and detail navigation
+  Search.jsx                   Search input and suggestions
+  UserMenu.jsx                 Signed-in user menu and logout
+  Spinner.jsx                 Loading indicator
+
+lib/rateLimit.js               Shared in-memory rate-limit helper
 ```
-Browser
-  │  typing is debounced (500 ms); older requests are aborted
-  ▼
-GET /api/tmdb/movies?query=&page=      Next.js route handler (server)
-  │  adds the TMDB token, retries network failures
-  ▼
-TMDB API
 
-Click a search result (logged in)
-  │  browser gets a short-lived Appwrite token (JWT)
-  ▼
-POST /api/trending                     Next.js route handler (server)
-  │  verifies the token, validates the input, reads the poster from TMDB,
-  │  then increments the count with an Appwrite API key
-  ▼
-Appwrite trending collection  ◄── read publicly by the home page
-
-/movie/[id]                            Server component
-  │  fetches TMDB on the server, cached for one hour (revalidate 3600),
-  │  generateMetadata sets the title and description, notFound() for missing movies
-```
-
-### Design decisions
-
-- **Proxy route for TMDB.** Variables starting with `NEXT_PUBLIC` are inlined into browser code, so the TMDB token lives in a server-only variable and the browser only calls my route.
-- **Cached detail pages.** `next: { revalidate: 3600 }` refreshes each movie at most once an hour, and React's `cache` makes the metadata and the page share a single TMDB call.
-- **Request cancellation.** The search effect creates an `AbortController` and aborts it on cleanup. A ref lets the effect skip one run after the user clicks a suggestion.
-- **Trending counts clicks, not keystrokes.** Half-typed words like "bat" would otherwise pollute the list.
-- **Trending writes go through the server.** The collection is public-read only. The route verifies the user's session token, validates the term and movie id, takes the poster from TMDB instead of trusting the browser, and uses an atomic increment so simultaneous searches do not lose counts.
-- **Session expiry.** When an Appwrite call finds the session gone, a browser event clears the user and opens the sign-in modal with an explanation.
-
----
-
-## Getting started
+## Getting Started
 
 ### Prerequisites
 
 - Node.js 18 or newer
-- A [TMDB](https://www.themoviedb.org/) API read access token
-- An [Appwrite](https://appwrite.io/) project
+- A TMDB API read access token
+- An Appwrite project
 
-### 1. Clone and install
+### 1. Install Dependencies
 
 ```bash
 git clone https://github.com/RockyDarshan/Cinematix.git
@@ -85,75 +140,107 @@ cd Cinematix
 npm install
 ```
 
-### 2. Set up Appwrite
+### 2. Configure Appwrite
 
-1. Create a project and enable **Email/Password** under Auth.
-2. Under **Overview → Platforms**, add a Web platform for `localhost` and for your deployed hostname.
-3. Create a database and a collection for trending searches with these attributes:
-   - `searchTerm` (string, required)
-   - `count` (integer, required)
-   - `movie_id` (integer, required)
-   - `poster_url` (string, not required)
-   - `lastSearched` (datetime, required)
-4. Collection permissions: give **Any** the **Read** permission and nothing else. Writes use the server API key.
-5. Create an **API key** with the database read and write scopes.
+1. Create an Appwrite project.
+2. Enable **Email/Password** authentication.
+3. Add `http://localhost:3000` as a Web platform.
+4. Create a database.
+5. Create a table/collection for trending rows. The application expects:
 
-### 3. Environment variables
+| Attribute      | Type          | Requirement |
+| -------------- | ------------- | ----------- |
+| `searchTerm`   | String        | Required    |
+| `count`        | Integer       | Required    |
+| `movie_id`     | Integer       | Required    |
+| `poster_url`   | String or URL | Optional    |
+| `lastSearched` | Datetime      | Required    |
 
-Create `.env.local` (never commit it):
+The public read permission can be granted to **Any**. Trending writes must go
+through the server API key rather than browser-side writes.
 
-| Variable                                      | Used by            | Description                              |
-| --------------------------------------------- | ------------------ | ---------------------------------------- |
-| `TMDB_API_KEY`                                | Server only        | TMDB read access token                   |
-| `NEXT_PUBLIC_APPWRITE_ENDPOINT`               | Browser and server | Appwrite endpoint URL                    |
-| `NEXT_PUBLIC_APPWRITE_PROJECT_ID`             | Browser and server | Appwrite project ID                      |
-| `NEXT_PUBLIC_APPWRITE_DATABASE`               | Browser and server | Database ID                              |
-| `NEXT_PUBLIC_APPWRITE_TRENDING_COLLECTION_ID` | Browser and server | Trending collection ID                   |
-| `APPWRITE_API_KEY`                            | Server only        | Appwrite API key used by `/api/trending` |
+6. Create an Appwrite API key with permission to read and write the trending
+   database/table.
 
-### 4. Run
+### 3. Configure Environment Variables
 
-```bash
-npm run dev      # http://localhost:3000
+Create `.env.local` in the project root:
+
+```env
+# Server-only TMDB credential
+TMDB_API_KEY=your_tmdb_read_access_token
+
+# Appwrite browser and server configuration
+NEXT_PUBLIC_APPWRITE_ENDPOINT=https://cloud.appwrite.io/v1
+NEXT_PUBLIC_APPWRITE_PROJECT_ID=your_appwrite_project_id
+NEXT_PUBLIC_APPWRITE_DATABASE=your_appwrite_database_id
+NEXT_PUBLIC_APPWRITE_TRENDING_COLLECTION_ID=your_trending_table_id
+
+# Server-only Appwrite credential
+APPWRITE_API_KEY=your_appwrite_api_key
 ```
 
----
+Do not expose `TMDB_API_KEY` or `APPWRITE_API_KEY` with a `NEXT_PUBLIC_`
+prefix.
+
+### 4. Run Locally
+
+```bash
+npm run dev
+```
+
+Open http://localhost:3000.
+
+## Scripts
+
+```bash
+npm run dev      # Start the Next.js development server
+npm run build    # Create a production build
+npm run start    # Run the production build
+```
 
 ## Deployment
 
-Deployed on Vercel. Add the six environment variables above (Production), add your Vercel hostname as a Web platform in Appwrite, and redeploy after changing any variable.
+The app is configured for deployment on Vercel:
 
----
+1. Import the GitHub repository into Vercel.
+2. Add all environment variables from `.env.local` to the Vercel project.
+3. Add the deployed Vercel hostname as an Appwrite Web platform.
+4. Redeploy after changing environment variables.
 
-## Project structure
+Appwrite and TMDB credentials must remain valid in the selected deployment
+environment.
 
+## API Routes
+
+### `GET /api/tmdb/movies`
+
+Supported query parameters:
+
+- `query`: optional movie search term
+- `page`: optional page number, constrained to the range `1`–`500`
+
+With no search query, it returns popular movies sorted by TMDB popularity.
+With a query, it returns TMDB search results.
+
+### `POST /api/trending`
+
+Accepts:
+
+```json
+{
+  "term": "batman",
+  "movieId": 27205,
+  "posterPath": "/poster-path.jpg"
+}
 ```
-app/
-├── api/
-│   ├── tmdb/movies/route.js    TMDB proxy: search, popular, paging, retry
-│   └── trending/route.js       Verified trending write (atomic increment)
-├── movie/[id]/page.jsx         Server-rendered, cached detail page
-├── layout.jsx, page.jsx, loading.jsx, error.jsx, not-found.jsx
-components/                      MainApp, Search, MovieCard, AuthModal, UserMenu, Spinner
-contexts/AuthContext.jsx         Auth state and session-expiry handling
-appwrite.js                      Trending read and the call to /api/trending
-appwrite/auth.js                 Appwrite account service
-```
 
----
-
-## Known limitations and future work
-
-- No automated tests yet (planned: React Testing Library for the search and cards, and a Playwright flow for search, click, detail)
-- The suggestions dropdown supports Escape only; arrow-key navigation and combobox ARIA roles are still to do
-- The proxy route has a query length cap but no rate limiting
-- Filters (genre, year, rating) are not implemented
-- Free-tier hosting and Appwrite limits apply
-
----
+The request requires a valid Appwrite JWT. It validates the term and movie ID,
+updates or creates the corresponding trending row, and returns a JSON success
+response.
 
 ## Credits
 
-This product uses the TMDB API but is not endorsed or certified by TMDB.
+Cinematix uses the TMDB API but is not endorsed or certified by TMDB.
 
-**Author:** Darshan, [GitHub](https://github.com/RockyDarshan)
+Created by [Darshan Shetty](https://github.com/RockyDarshan).
