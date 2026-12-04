@@ -1,32 +1,10 @@
 import { Client, Account, TablesDB } from "node-appwrite";
+import { rateLimit } from "../../../lib/rateLimit";
 
 const ENDPOINT = process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT;
 const PROJECT_ID = process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID;
 const DATABASE_ID = process.env.NEXT_PUBLIC_APPWRITE_DATABASE;
 const TABLE_ID = process.env.NEXT_PUBLIC_APPWRITE_TRENDING_COLLECTION_ID;
-
-let user;
-try {
-  const userClient = new Client()
-    .setEndpoint(ENDPOINT)
-    .setProject(PROJECT_ID)
-    .setJWT(jwt);
-  user = await new Account(userClient).get();
-} catch {
-  return Response.json(
-    { error: "Invalid or expired session." },
-    { status: 401 },
-  );
-}
-
-// At most 30 counted searches per user per hour (stops inflating a count)
-const limited = rateLimit(`trending:${user.$id}`, 30, 60 * 60 * 1000);
-if (!limited.ok) {
-  return Response.json(
-    { error: "Too many searches counted. Try again later." },
-    { status: 429, headers: { "Retry-After": String(limited.retryAfter) } },
-  );
-}
 
 export async function POST(request) {
   try {
@@ -35,16 +13,26 @@ export async function POST(request) {
     if (!jwt) {
       return Response.json({ error: "Not signed in." }, { status: 401 });
     }
+    let user;
     try {
       const userClient = new Client()
         .setEndpoint(ENDPOINT)
         .setProject(PROJECT_ID)
         .setJWT(jwt);
-      await new Account(userClient).get();
+      user = await new Account(userClient).get();
     } catch {
       return Response.json(
         { error: "Invalid or expired session." },
         { status: 401 },
+      );
+    }
+
+    // At most 30 counted searches per user per hour (stops inflating a count)
+    const limited = rateLimit(`trending:${user.$id}`, 30, 60 * 60 * 1000);
+    if (!limited.ok) {
+      return Response.json(
+        { error: "Too many searches counted. Try again later." },
+        { status: 429, headers: { "Retry-After": String(limited.retryAfter) } },
       );
     }
 
